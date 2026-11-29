@@ -61,6 +61,22 @@ const HUB = "https://www.gw2rp.eu";
 /** Les tuiles de la carte, par la correspondance `/tuiles` du portail. */
 const ACTIVITY_TILE_URL = TILE_URL.replace(/^https?:\/\/[^/]+/, "/tuiles");
 
+/** Les correspondances du portail : ce qui passe par elles part vers un autre
+ *  hôte que le hub, et n'y emporte ni laissez-passer ni session. */
+const MAPPED_PREFIXES = ["/stockage/", "/vercel-blob/", "/tuiles/", "/.proxy/"];
+
+/** Les pages du hub qu'un onglet de l'activité montre déjà : un lien vers
+ *  elles change d'onglet au lieu d'ouvrir le navigateur. */
+const TAB_OF: Record<string, string> = {
+  "/evenements": "/discord/agenda",
+  "/carte": "/discord/carte",
+  "/meteo": "/discord/meteo",
+};
+
+function inActivity(pathname: string): boolean {
+  return pathname === "/discord" || pathname.startsWith("/discord/");
+}
+
 const TABS = [
   { href: "/discord", label: "PANNEAU" },
   { href: "/discord/agenda", label: "AGENDA" },
@@ -92,7 +108,7 @@ function withActivityHeaders(initialPass: string, token: string | null): (next: 
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const raw = input instanceof Request ? input.url : String(input);
     const url = new URL(raw, window.location.href);
-    if (url.origin !== window.location.origin || url.pathname.startsWith("/.proxy/")) {
+    if (url.origin !== window.location.origin || MAPPED_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
       return original(input, init);
     }
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
@@ -139,10 +155,7 @@ export function DiscordActivity({
       window.history.replaceState(null, "", `/discord${window.location.search}`);
     }
 
-    const mappings = [
-      { prefix: "/vercel-blob", target: "vercel.com" },
-      { prefix: "/tuiles", target: new URL(TILE_URL.replace(/\{\w\}/g, "0")).host },
-    ];
+    const mappings = [{ prefix: "/vercel-blob", target: "vercel.com" }];
     if (blobHost) mappings.push({ prefix: "/stockage", target: blobHost });
     patchUrlMappings(mappings, { patchFetch: true, patchXhr: true, patchSrcAttributes: true });
 
@@ -177,9 +190,6 @@ export function DiscordActivity({
         if (cancelled) return;
         const setPass = withActivityHeaders(entry.laissezPasser, entry.session?.token ?? null);
         setPhase({ step: "prete", entry, sdk });
-        // L'onglet a été rendu sans lecteur : avec une session, l'agenda
-        // montre aussi les scènes privées du compte.
-        if (entry.session) router.refresh();
 
         // Discord rejoue la présence à chaque renouvellement : qui a quitté le
         // salon ne lit plus son panneau.
@@ -214,7 +224,7 @@ export function DiscordActivity({
       cancelled = true;
       if (renewal) clearInterval(renewal);
     };
-  }, [clientId, blobHost, inDiscord, router]);
+  }, [clientId, blobHost, inDiscord]);
 
   // Un lien vers le reste du hub s'ouvre dans le navigateur : dans l'activité,
   // le site n'aurait ni session ni laissez-passer. Pris avant Next, qui
@@ -225,19 +235,26 @@ export function DiscordActivity({
     function onClick(event: MouseEvent) {
       const link = (event.target as Element | null)?.closest?.("a[href]");
       if (!(link instanceof HTMLAnchorElement)) return;
+      // Dans le texte d'une note en cours d'écriture, un clic pose le curseur.
+      if (link.isContentEditable) return;
       const url = new URL(link.href, window.location.href);
       if (url.protocol !== "https:" && url.protocol !== "http:") return;
       const inside = url.origin === window.location.origin;
-      if (inside && url.pathname.startsWith("/discord")) return;
+      if (inside && inActivity(url.pathname)) return;
       event.preventDefault();
       event.stopPropagation();
+      const tab = inside && !url.search && !url.hash ? TAB_OF[url.pathname] : undefined;
+      if (tab) {
+        router.push(tab);
+        return;
+      }
       void sdk!.commands.openExternalLink({
         url: inside ? `${HUB}${url.pathname}${url.search}${url.hash}` : url.toString(),
       });
     }
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, [sdk]);
+  }, [sdk, router]);
 
   if (phase.step === "hors-discord") {
     return (
@@ -276,6 +293,7 @@ export function DiscordActivity({
         <div className="flex h-dvh flex-col bg-surface">
           <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b-2 border-rule px-gutter-mobile py-2">
             <SegmentedControl
+              className="max-w-full overflow-x-auto"
               label="Onglets de l'activité"
               segments={TABS.map((tab) => ({ ...tab, active: pathname === tab.href }))}
             />

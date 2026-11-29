@@ -597,13 +597,15 @@ de nouveau la présence dans l'instance.
 **L'activité a quatre onglets** — panneau, agenda, carte, météo —, chacun une
 page sous `/discord`, sous une mise en page qui tient la connexion : changer
 d'onglet ne la refait pas. L'agenda et la carte sont ceux du site, rendus pour le
-même lecteur (la session arrive en `Bearer`, et l'onglet se relit une fois
-connecté) ; la météo est celle de `/meteo`. Les tuiles passent par la
+même lecteur (la session arrive en `Bearer`) ; la météo est celle de `/meteo`. Les tuiles passent par la
 correspondance `/tuiles` (`TileUrlContext`) : posées d'abord sur leur hôte, la
 CSP les refuserait, et Leaflet garde cachée une tuile qui a échoué une fois.
 **Un lien vers le reste du hub ne s'ouvre pas dans l'activité** — le site n'y
 aurait ni session ni laissez-passer — : Discord l'ouvre dans le navigateur
-(`openExternalLink`), pris avant Next.
+(`openExternalLink`), pris avant Next — sauf vers une page qu'un onglet montre
+déjà (`/evenements`, `/carte`, `/meteo`), qui change d'onglet, et sauf dans une
+note en cours d'écriture, où un clic pose le curseur. Rien de ce qui passe par
+une correspondance n'emporte le laissez-passer ni la session.
 
 Discord ne sert qu'à **lier** un compte existant, depuis « Mon compte » : il
 n'ouvre pas de compte (`disableSignUp`) et ne se lie jamais sur la foi d'une

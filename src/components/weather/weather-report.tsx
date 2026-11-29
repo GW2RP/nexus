@@ -58,7 +58,6 @@ export function WeatherReport({
   current: WeatherEntry[];
   upcoming: WeatherEntry[];
 }) {
-
   // Les tranches à venir, regroupées : le moteur est déterministe, donc ce qui
   // s'affiche ici est exactement ce que la tâche planifiée écrira.
   const tranches = new Map<string, WeatherEntry[]>();

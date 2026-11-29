@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { DiscordActivity } from "@/components/discord/discord-activity";
@@ -16,7 +17,10 @@ function blobHost(): string {
 /** Ce que Discord ouvre quand on lance l'activité : `proxy.ts` y réécrit la
  *  racine. La mise en page tient la connexion à Discord, et chaque onglet est
  *  une page en dessous. Hors de Discord, elle dit seulement qu'elle s'y lance. */
-export default function DiscordActivityLayout({ children }: { children: React.ReactNode }) {
+export default async function DiscordActivityLayout({ children }: { children: React.ReactNode }) {
+  // Rendue à la requête : l'hôte du magasin se lit sur les variables du
+  // déploiement, pas sur celles de la construction.
+  await connection();
   return (
     <Suspense>
       <DiscordActivity clientId={env.discordClientId} blobHost={blobHost()}>
