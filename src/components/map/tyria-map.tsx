@@ -3,7 +3,7 @@
 import "leaflet/dist/leaflet.css";
 
 import L from "leaflet";
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 
 import {
   markerHtml,
@@ -12,6 +12,7 @@ import {
   type MarkerState,
   type PinType,
 } from "@/components/map/map-marker-html";
+import { TileUrlContext } from "@/components/map/tile-url";
 import { CELL_SIZE, cellRect } from "@/lib/weather/grid";
 import type { Phenomene } from "@/lib/weather/phenomena";
 import type { MapTone } from "@/lib/weather/tones";
@@ -24,7 +25,6 @@ import {
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
   TILE_ATTRIBUTION,
-  TILE_URL,
 } from "@/lib/map";
 
 /** De combien une flèche du clavier déplace un sommet, en pixels de continent.
@@ -164,6 +164,9 @@ export function TyriaMap({
   // Le cadrage d'ouverture n'est lu qu'au montage : le garder dans une ref
   // évite de remonter la carte entière si l'appelant en recalcule un.
   const initialFrameRef = useRef(initialFrame);
+  // Les tuiles ne changent pas d'hôte en cours de route : lues au montage.
+  const tileUrl = useContext(TileUrlContext);
+  const tileUrlRef = useRef(tileUrl);
 
   useEffect(() => {
     onSelectRef.current = onSelect;
@@ -191,7 +194,7 @@ export function TyriaMap({
 
     // Pas de `bounds` sur la couche : le cadrage est déjà tenu par `maxBounds`,
     // et le moindre écart y ferait sauter des tuiles au bord du champ.
-    L.tileLayer(TILE_URL, {
+    L.tileLayer(tileUrlRef.current, {
       minZoom: MAP_MIN_ZOOM,
       maxZoom: MAP_MAX_ZOOM,
       noWrap: true,

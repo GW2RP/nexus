@@ -1,13 +1,17 @@
 "use client";
 
 import { DiscordSDK, patchUrlMappings } from "@discord/embedded-app-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 import { BoardEditor } from "@/components/board/board-editor";
+import { TileUrlContext } from "@/components/map/tile-url";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { BOARD_OWNER_LABELS, type ActivityBoard, type PickableBoard } from "@/lib/discord-activity";
+import { TILE_URL } from "@/lib/map";
 
 /** L'activité Discord du hub : le panneau qu'un salon regarde ensemble.
  *
@@ -21,7 +25,13 @@ import { BOARD_OWNER_LABELS, type ActivityBoard, type PickableBoard } from "@/li
  *  Le cookie du site n'existe pas ici. L'entrée (`/api/discord/connexion`)
  *  rend un laissez-passer d'instance, et une session quand le compte Discord
  *  est lié au hub : tous deux partent en en-têtes sur chaque requête vers le
- *  hub, actions serveur comprises (`withActivityHeaders`). */
+ *  hub, actions serveur comprises (`withActivityHeaders`).
+ *
+ *  L'activité a quatre onglets — panneau, agenda, carte, météo —, chacun une
+ *  page sous `/discord` : la mise en page tient la connexion, la navigation
+ *  entre onglets ne la refait pas. Un lien vers le reste du hub ne s'ouvre pas
+ *  dans l'activité, où le site n'a ni cookie ni en-tête : Discord l'ouvre dans
+ *  le navigateur (`openExternalLink`). */
 
 type Session = { token: string; user: { id: string; name: string } };
 
@@ -44,6 +54,34 @@ type Phase =
 const FOLLOW_MS = 5000;
 /** Le laissez-passer vaut un quart d'heure : on le renouvelle avant. */
 const RENEW_MS = 10 * 60 * 1000;
+
+/** Le hub, pour ce qui s'ouvre hors de l'activité. */
+const HUB = "https://www.gw2rp.eu";
+
+/** Les tuiles de la carte, par la correspondance `/tuiles` du portail. */
+const ACTIVITY_TILE_URL = TILE_URL.replace(/^https?:\/\/[^/]+/, "/tuiles");
+
+const TABS = [
+  { href: "/discord", label: "PANNEAU" },
+  { href: "/discord/agenda", label: "AGENDA" },
+  { href: "/discord/carte", label: "CARTE" },
+  { href: "/discord/meteo", label: "MÉTÉO" },
+] as const;
+
+type Activity = {
+  entry: Entry;
+  sdk: DiscordSDK;
+  /** Ouvre une page du hub dans le navigateur. */
+  openOnHub: (path: string) => void;
+};
+
+const ActivityContext = createContext<Activity | null>(null);
+
+function useActivity(): Activity {
+  const activity = useContext(ActivityContext);
+  if (!activity) throw new Error("Hors de l'activité Discord.");
+  return activity;
+}
 
 /** Chaque requête vers le hub porte le laissez-passer, et la session s'il y en
  *  a une. Une requête vers un autre hôte n'en voit rien. Rend de quoi changer
@@ -76,13 +114,18 @@ async function readJson<T>(response: Response): Promise<T> {
 export function DiscordActivity({
   clientId,
   blobHost,
-  inDiscord,
+  children,
 }: {
   clientId: string;
   blobHost: string;
-  /** Discord a ouvert la page : sa requête porte `frame_id`. */
-  inDiscord: boolean;
+  children: React.ReactNode;
 }) {
+  // Discord a ouvert la page : sa requête porte `frame_id`. Lu une fois — un
+  // onglet de l'activité n'a plus cette adresse.
+  const searchParams = useSearchParams();
+  const [inDiscord] = useState(() => searchParams.has("frame_id"));
+  const router = useRouter();
+  const pathname = usePathname();
   const [phase, setPhase] = useState<Phase>(
     inDiscord && clientId ? { step: "connexion" } : { step: "hors-discord" },
   );
@@ -96,7 +139,10 @@ export function DiscordActivity({
       window.history.replaceState(null, "", `/discord${window.location.search}`);
     }
 
-    const mappings = [{ prefix: "/vercel-blob", target: "vercel.com" }];
+    const mappings = [
+      { prefix: "/vercel-blob", target: "vercel.com" },
+      { prefix: "/tuiles", target: new URL(TILE_URL.replace(/\{\w\}/g, "0")).host },
+    ];
     if (blobHost) mappings.push({ prefix: "/stockage", target: blobHost });
     patchUrlMappings(mappings, { patchFetch: true, patchXhr: true, patchSrcAttributes: true });
 
@@ -131,6 +177,9 @@ export function DiscordActivity({
         if (cancelled) return;
         const setPass = withActivityHeaders(entry.laissezPasser, entry.session?.token ?? null);
         setPhase({ step: "prete", entry, sdk });
+        // L'onglet a été rendu sans lecteur : avec une session, l'agenda
+        // montre aussi les scènes privées du compte.
+        if (entry.session) router.refresh();
 
         // Discord rejoue la présence à chaque renouvellement : qui a quitté le
         // salon ne lit plus son panneau.
@@ -165,7 +214,30 @@ export function DiscordActivity({
       cancelled = true;
       if (renewal) clearInterval(renewal);
     };
-  }, [clientId, blobHost, inDiscord]);
+  }, [clientId, blobHost, inDiscord, router]);
+
+  // Un lien vers le reste du hub s'ouvre dans le navigateur : dans l'activité,
+  // le site n'aurait ni session ni laissez-passer. Pris avant Next, qui
+  // naviguerait sinon dans l'activité.
+  const sdk = phase.step === "prete" ? phase.sdk : null;
+  useEffect(() => {
+    if (!sdk) return;
+    function onClick(event: MouseEvent) {
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      if (!(link instanceof HTMLAnchorElement)) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.protocol !== "https:" && url.protocol !== "http:") return;
+      const inside = url.origin === window.location.origin;
+      if (inside && url.pathname.startsWith("/discord")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void sdk!.commands.openExternalLink({
+        url: inside ? `${HUB}${url.pathname}${url.search}${url.hash}` : url.toString(),
+      });
+    }
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [sdk]);
 
   if (phase.step === "hors-discord") {
     return (
@@ -190,18 +262,49 @@ export function DiscordActivity({
       </main>
     );
   }
-  return <ActivityBoardScreen entry={phase.entry} participants={participants} sdk={phase.sdk} />;
+  const ready = phase;
+  const me = ready.entry.session?.user ?? null;
+  const activity: Activity = {
+    entry: ready.entry,
+    sdk: ready.sdk,
+    openOnHub: (path) => void ready.sdk.commands.openExternalLink({ url: `${HUB}${path}` }),
+  };
+
+  return (
+    <ActivityContext.Provider value={activity}>
+      <TileUrlContext.Provider value={ACTIVITY_TILE_URL}>
+        <div className="flex h-dvh flex-col bg-surface">
+          <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b-2 border-rule px-gutter-mobile py-2">
+            <SegmentedControl
+              label="Onglets de l'activité"
+              segments={TABS.map((tab) => ({ ...tab, active: pathname === tab.href }))}
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              {participants.length > 0 ? (
+                <span className="meta text-ink-muted" title={participants.map((one) => one.name).join(", ")}>
+                  {participants.length} {participants.length > 1 ? "participants" : "participant"}
+                </span>
+              ) : null}
+              {!me ? (
+                <Button variant="outline" size="sm" onClick={() => activity.openOnHub("/mon-compte")}>
+                  LIER MON COMPTE DISCORD
+                </Button>
+              ) : null}
+            </div>
+          </header>
+          <main id="contenu" className="min-h-0 flex-1 overflow-y-auto">
+            {children}
+          </main>
+        </div>
+      </TileUrlContext.Provider>
+    </ActivityContext.Provider>
+  );
 }
 
-function ActivityBoardScreen({
-  entry,
-  participants,
-  sdk,
-}: {
-  entry: Entry;
-  participants: Participant[];
-  sdk: DiscordSDK;
-}) {
+/** L'onglet du panneau : celui que l'instance montre, le même pour tout le
+ *  salon. */
+export function ActivityBoardTab() {
+  const { entry, openOnHub } = useActivity();
   const [board, setBoard] = useState<ActivityBoard | null | undefined>(undefined);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -260,15 +363,11 @@ function ActivityBoardScreen({
     }
   }
 
-  function openOnHub(path: string) {
-    void sdk.commands.openExternalLink({ url: `https://www.gw2rp.eu${path}` });
-  }
-
   const choosing = me !== null && (picking || board === null);
 
   return (
-    <div className="flex h-dvh flex-col bg-surface">
-      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b-2 border-rule px-gutter-mobile py-3">
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-rule px-gutter-mobile py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           {board ? (
             <>
@@ -278,24 +377,14 @@ function ActivityBoardScreen({
               </span>
             </>
           ) : (
-            <h1 className="panel-title">GW2RP Nexus</h1>
+            <h1 className="panel-title">Panneau</h1>
           )}
           {board && !board.canWrite ? <Badge variant="outline">LECTURE SEULE</Badge> : null}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {participants.length > 0 ? (
-            <span className="meta text-ink-muted" title={participants.map((one) => one.name).join(", ")}>
-              {participants.length} {participants.length > 1 ? "participants" : "participant"}
-            </span>
-          ) : null}
           {me && board ? (
             <Button variant="outline" size="sm" onClick={() => setPicking((open) => !open)} aria-expanded={picking}>
               {picking ? "GARDER CE PANNEAU" : "CHANGER DE PANNEAU"}
-            </Button>
-          ) : null}
-          {!me ? (
-            <Button variant="outline" size="sm" onClick={() => openOnHub("/mon-compte")}>
-              LIER MON COMPTE DISCORD
             </Button>
           ) : null}
           {board ? (
@@ -304,7 +393,7 @@ function ActivityBoardScreen({
             </Button>
           ) : null}
         </div>
-      </header>
+      </div>
 
       {error ? (
         <p role="alert" className="border-b border-rule px-gutter-mobile py-2 meta text-crimson-ink">
