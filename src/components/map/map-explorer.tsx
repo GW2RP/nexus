@@ -48,6 +48,7 @@ export function MapExplorer({
   areas,
   initialPlaceSlug,
   canPropose,
+  fill = false,
 }: {
   places: PlaceSummary[];
   events: EventSummary[];
@@ -57,6 +58,9 @@ export function MapExplorer({
   areas: WeatherArea[];
   initialPlaceSlug?: string;
   canPropose: boolean;
+  /** Remplit son conteneur plutôt que l'écran sous l'en-tête du site :
+   *  l'activité Discord a son propre bandeau. */
+  fill?: boolean;
 }) {
   const [tab, setTab] = useState<"lieux" | "evenements">("lieux");
   // Deux calques indépendants, chacun affiché ou caché : les regarder ensemble
@@ -251,7 +255,9 @@ export function MapExplorer({
   ) : null;
 
   return (
-    <div className="flex flex-col lg:h-[calc(100dvh-82px)] lg:min-h-[560px] lg:flex-row-reverse">
+    <div
+      className={`flex flex-col lg:flex-row-reverse ${fill ? "lg:h-full" : "lg:h-[calc(100dvh-82px)] lg:min-h-[560px]"}`}
+    >
       <div className="flex flex-col lg:min-h-0 lg:flex-1">
         <div className="relative h-[50dvh] min-h-[280px] lg:h-auto lg:flex-1">
           <MapCanvas
