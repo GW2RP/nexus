@@ -410,3 +410,27 @@
 .leaflet-container .leaflet-control-container .leaflet-bar a:last-child {
   border-radius: 0;
 }
+
+/* --- Habillages de saison ------------------------------------------------
+   Les feux du nouvel an (`FeuxDArtifice`) : chaque gerbe s'ouvre depuis son
+   cœur, tient un instant et s'éteint, puis attend son tour. Sans mouvement
+   demandé, elles restent ouvertes, immobiles. */
+
+@keyframes gerbe {
+  0% { opacity: 0; transform: scale(0.3); }
+  12% { opacity: 1; }
+  30% { opacity: 1; transform: scale(1); }
+  55% { opacity: 0; transform: scale(1.08); }
+  100% { opacity: 0; transform: scale(1.08); }
+}
+
+.gerbe {
+  animation: gerbe 5s ease-out infinite both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gerbe {
+    animation: none;
+    opacity: 1;
+  }
+}
