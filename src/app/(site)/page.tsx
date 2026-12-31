@@ -14,6 +14,8 @@ import { formatLongDate, isoDate } from "@/lib/dates";
 import { canContribute, canReportContent } from "@/lib/permissions";
 import { SITE_DESCRIPTION, SITE_TAGLINE, buildMetadata } from "@/lib/seo";
 import { getCurrentUser } from "@/lib/session";
+import { FeuxDArtifice } from "@/components/saisons/feux-d-artifice";
+import { saisonEnCours } from "@/lib/saisons";
 import { formatTyrianDate } from "@/lib/tyrian-calendar";
 import { cn } from "@/lib/utils";
 import heroImage from "@/assets/accueil-hero.webp";
@@ -37,6 +39,7 @@ export const metadata: Metadata = buildMetadata({
 
 export default async function HomePage() {
   const now = new Date();
+  const nouvelAn = saisonEnCours(now) === "nouvel-an";
   const user = await getCurrentUser();
 
   const [events, rumors, characters, places, pinnedRumors, weather] = await Promise.all([
@@ -81,10 +84,18 @@ export default async function HomePage() {
           aria-hidden="true"
           className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,var(--ground)_0%,color-mix(in_srgb,var(--ground)_55%,transparent)_55%,transparent_85%)] lg:bg-[linear-gradient(90deg,var(--ground)_0%,var(--ground)_34%,color-mix(in_srgb,var(--ground)_55%,transparent)_48%,transparent_66%)]"
         />
+        {/* Au nouvel an, les feux s'ouvrent dans le ciel sombre de
+            l'illustration, au-dessus de son cœur lumineux — jamais sous le
+            titre. Plus étroit, le texte prend toute la largeur et l'image passe
+            sous les boutons : il n'y a plus de ciel où les poser, le bandeau et
+            le filet d'or suffisent. */}
+        {nouvelAn ? (
+          <FeuxDArtifice className="absolute right-[3%] top-4 -z-10 hidden w-[42%] max-w-[600px] lg:block" />
+        ) : null}
         <div className="mx-auto flex max-w-[1280px] items-center px-gutter-mobile pb-64 pt-12 md:px-gutter-app md:pb-80 lg:min-h-[600px] lg:py-14 xl:px-gutter-desktop">
           <div className="max-w-[560px]">
             <p className="mb-4 eyebrow text-gold-eyebrow">
-              UNIVERS GUILD WARS 2 · JEU DE RÔLE
+              {nouvelAn ? "RÉVEILLON EN TYRIE · JEU DE RÔLE" : "UNIVERS GUILD WARS 2 · JEU DE RÔLE"}
             </p>
             <h1
               id="accroche"

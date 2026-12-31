@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { RoundPortrait } from "@/components/ui/framed-media";
 import { isAdmin } from "@/lib/permissions";
+import type { Saison } from "@/lib/saisons";
 import { cn } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/session";
 
@@ -28,12 +29,14 @@ export const NAV_ITEMS = [
  *  `xl` (la page de connexion y mène), et pour l'administration, qui ajoute un
  *  lien, le nom du hub cède sa place à sa marque. Rien ne passe à la ligne :
  *  `whitespace-nowrap` partout où un libellé de deux mots se coupait. */
-export async function SiteHeader() {
+export async function SiteHeader({ saison = null }: { saison?: Saison | null } = {}) {
   const user = await getCurrentUser();
   const admin = isAdmin(user);
 
   return (
-    <header className="border-b-2 border-rule bg-surface">
+    // En saison, le filet de l'en-tête passe à l'or : un seul trait qui change,
+    // et le hub entier se met en fête sans qu'une page ait à le savoir.
+    <header className={cn("border-b-2 bg-surface", saison ? "border-gold" : "border-rule")}>
       <div className="mx-auto flex min-h-[82px] max-w-[1280px] items-center justify-between gap-6 px-gutter-mobile py-3 md:px-gutter-app xl:px-gutter-desktop">
         <Link href="/" className="flex shrink-0 items-center gap-[14px] text-gold" aria-label="GW2RP Nexus, accueil">
           <NexusMark size={28} />
